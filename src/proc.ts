@@ -25,7 +25,9 @@ export function bootTimeMs(): number {
   if (cachedBtime !== null) return cachedBtime
   const stat = readText(`${PROC}/stat`) ?? ''
   const match = /^btime\s+(\d+)$/m.exec(stat)
-  cachedBtime = match ? Number(match[1]) * 1000 : Date.now()
+  // A failed read must not freeze a wrong boot time for the whole process.
+  if (!match) return Date.now()
+  cachedBtime = Number(match[1]) * 1000
   return cachedBtime
 }
 
@@ -163,8 +165,11 @@ function looksLikeDsh(pid: number): boolean {
   if (!raw) return false
   const argv = raw.split('\0').filter(Boolean)
   if (argv.length === 0) return false
-  const joined = argv.join(' ')
-  return /\/bin\/dsh\b|\/dsh\/lib\/bin\.js\b|@deepseek-ai\/dsh\b/.test(joined)
+  // `npm exec @deepseek-ai/dsh` names the package too; that wrapper is not the host.
+  const base = argv[0]?.split('/').pop() ?? ''
+  if (/^(?:npm|npx|pnpm|yarn|bunx?)$/i.test(base)) return false
+  if (argv.some((arg) => /(?:^|\/)npm-cli\.js$/i.test(arg))) return false
+  return argv.some((arg) => /\/bin\/dsh$/.test(arg) || /\/dsh\/lib\/bin\.js$/.test(arg))
 }
 
 /**

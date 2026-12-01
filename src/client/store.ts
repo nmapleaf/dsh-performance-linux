@@ -56,6 +56,7 @@ export class SampleStore {
   private snapshot: Snapshot = { sample: null, history: [], error: null, loading: false, updatedAt: 0 }
   private listeners = new Set<() => void>()
   private timer: ReturnType<typeof setTimeout> | null = null
+  private pending: Promise<void> | null = null
   private pageOpen = false
 
   getSnapshot = (): Snapshot => this.snapshot
@@ -77,11 +78,12 @@ export class SampleStore {
   }
 
   async refreshNow(): Promise<void> {
+    if (this.pending) return this.pending
     if (this.timer) {
       clearTimeout(this.timer)
       this.timer = null
     }
-    await this.refresh()
+    return this.refresh()
   }
 
   private cadence(): number {
@@ -106,7 +108,15 @@ export class SampleStore {
     for (const listener of this.listeners) listener()
   }
 
-  private async refresh(): Promise<void> {
+  private refresh(): Promise<void> {
+    if (this.pending) return this.pending
+    this.pending = this.run().finally(() => {
+      this.pending = null
+    })
+    return this.pending
+  }
+
+  private async run(): Promise<void> {
     this.timer = null
     if (this.listeners.size === 0) return
     this.emit({ loading: true })
@@ -117,7 +127,7 @@ export class SampleStore {
     } catch (error) {
       this.emit({ error: error instanceof Error ? error.message : String(error), loading: false })
     }
-    this.schedule(this.cadence())
+    if (this.listeners.size > 0) this.schedule(this.cadence())
   }
 }
 

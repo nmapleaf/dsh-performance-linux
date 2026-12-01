@@ -174,7 +174,7 @@ function Drawer({
     return () => {
       alive = false
     }
-  }, [program])
+  }, [program.id, program.pids.join(',')])
   return (
     <aside className="dlp-drawer" role="dialog" aria-label={`${program.name} 详情`}>
       <div className="dlp-drawer-head">

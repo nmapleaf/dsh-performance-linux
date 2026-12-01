@@ -21,6 +21,9 @@ const SECRET_FLAGS = new Set([
 /** `-a value` / `-s value`: short flags whose argument is a credential. */
 const SHORT_SECRET = /(^|[\s"'])(-[ask])(\s+)([^\s"']+)/g
 
+/** Flag names that imply the next argument is a credential, whatever their prefix. */
+const SECRET_NAME = /(?:secret|token|key|passwd|passphrase|auth|credential|signature|sig|ticket|cookie)/i
+
 /** `--flag value` in free text, when the flag names a credential. */
 const INLINE_SECRET = /(^|[\s"'])(--?[A-Za-z0-9_-]*(?:secret|token|key|passwd|passphrase|auth|credential|signature|sig|ticket|cookie)[A-Za-z0-9_-]*)(\s+)([^\s"']+)/gi
 
@@ -39,7 +42,8 @@ const TOKEN_PATTERNS: readonly RegExp[] = [
 ]
 
 /** URL query parameters that carry credentials. */
-const QUERY_SECRET = /([?&](?:token|key|secret|signature|sig|access_token|api_key|apikey|passwd)=)[^&#\s]+/gi
+const QUERY_SECRET =
+  /([?&][A-Za-z0-9_.-]*(?:token|key|secret|signature|sig|passwd|credential|auth)[A-Za-z0-9_.-]*=)[^&#\s]+/gi
 
 /** `NAME_TOKEN=value` style environment assignments. */
 const ENV_SECRET = /\b([A-Z][A-Z0-9_]*(?:TOKEN|SECRET|KEY|PASSWORD|PASSWD|CREDENTIAL)[A-Z0-9_]*)=(\S+)/g
@@ -71,7 +75,7 @@ export function redactArgv(argv: readonly string[]): string[] {
     }
     const eq = arg.indexOf('=')
     const flag = eq > 0 ? arg.slice(0, eq).toLowerCase() : arg.toLowerCase()
-    if (SECRET_FLAGS.has(flag)) {
+    if (SECRET_FLAGS.has(flag) || (flag.startsWith('--') && SECRET_NAME.test(flag))) {
       if (eq > 0) out.push(`${arg.slice(0, eq)}=${REDACTED}`)
       else {
         out.push(arg)

@@ -48,6 +48,9 @@ export class Collector {
     const tree = raw.tree
 
     if (tree.length === 0) {
+      // Keep the clock moving so the next real sample is not one huge window.
+      this.previousMono = raw.mono
+      this.previousSystem = { cpuTotal: raw.cpuTotal, cpuIdle: raw.cpuIdle }
       return {
         time: raw.time,
         intervalMs: interval,
@@ -65,7 +68,7 @@ export class Collector {
     const byPid = new Map(tree.map((proc) => [proc.pid, proc]))
     const cpuOf = (proc: ProcInfo): number => {
       const before = this.previous.get(proc.pid)
-      if (!before) return 0
+      if (!before || before.started !== proc.started) return 0
       const ticks = Math.max(0, proc.ticks - before.ticks)
       const ms = (ticks / TICK_HZ) * 1000
       return (ms / interval / cores) * 100

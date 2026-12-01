@@ -68,8 +68,9 @@ export class HostProfiler {
 
   async start(): Promise<void> {
     if (this.state === 'running' || this.session) return
+    let session: Session | null = null
     try {
-      const session = new Session()
+      session = new Session()
       session.connect()
       await session.post('Profiler.enable')
       await session.post('Profiler.setSamplingInterval', { interval: SAMPLE_INTERVAL_US })
@@ -78,35 +79,49 @@ export class HostProfiler {
       this.state = 'running'
       this.lastError = undefined
     } catch (error) {
+      // The half-open session is not in `this.session` yet; close it here.
+      try {
+        session?.disconnect()
+      } catch {
+        // already gone
+      }
       this.state = 'unavailable'
       this.lastError = messageOf(error)
       this.disconnect()
     }
   }
 
-  async pause(): Promise<void> {
-    if (this.state !== 'running' || !this.session || this.busy) return
+  /** @returns whether the switch actually happened. */
+  async pause(): Promise<boolean> {
+    if (this.state !== 'running' || !this.session) return false
+    if (this.busy) return false
     this.busy = true
     try {
       await this.session.post('Profiler.stop')
       this.state = 'paused'
+      this.lastError = undefined
+      return true
     } catch (error) {
       this.lastError = messageOf(error)
       this.state = 'unavailable'
+      return false
     } finally {
       this.busy = false
       this.disconnect()
     }
   }
 
-  async resume(): Promise<void> {
-    if (this.state === 'running') return
+  /** @returns whether the profiler is running afterwards. */
+  async resume(): Promise<boolean> {
+    if (this.state === 'running') return true
     this.disconnect()
     await this.start()
+    return this.status === 'running'
   }
 
   dispose(): void {
-    if (this.session) void this.session.post('Profiler.disable').catch(() => undefined)
+    // Closing the session stops the profiler; a disable command would race the
+    // disconnect and never reach V8.
     this.disconnect()
     this.state = 'unavailable'
   }

@@ -86,9 +86,13 @@ export function apply(ctx: HostContext, _config: unknown): void {
         case 'plugins':
           return json({ plugins: catalog.list(), profile: catalog.dir })
         case 'profiling': {
-          if (body.enabled) await profiler.resume()
-          else await profiler.pause()
-          return json({ state: profiler.status })
+          const ok = body.enabled ? await profiler.resume() : await profiler.pause()
+          // The next poll must see the new state, not a sample taken before the switch.
+          if (ok) {
+            cached = null
+            cachedAt = 0
+          }
+          return json({ ok, state: profiler.status })
         }
         case 'pss': {
           const pids = Array.isArray(body.pids)

@@ -22,6 +22,25 @@ test('a rewritten single-token command line still hides short flags', () => {
   assert.match(masked, /-s \*\*\*/)
 })
 
+test('a secret flag outside the whitelist still hides the next argument', () => {
+  assert.deepEqual(redactArgv(['node', 'db.js', '--db-passphrase', 'hunter2', '--quiet']), [
+    'node',
+    'db.js',
+    '--db-passphrase',
+    '***',
+    '--quiet',
+  ])
+})
+
+test('credential query parameters are masked whatever their name', () => {
+  const name = 'auth' + 'Token'
+  const value = 'v'.repeat(8)
+  const url = 'https://example.test/x?' + name + '=' + value + '&page=2'
+  const masked = redactText(url)
+  assert.ok(!masked.includes(value), masked)
+  assert.match(masked, /page=2/)
+})
+
 test('known token shapes are masked anywhere', () => {
   const masked = redactText('key=cli_abcdefghijklmnop and ghp_abcdefghijklmnopqrstuvwx')
   assert.ok(!masked.includes('cli_abcdefghijklmnop'), masked)

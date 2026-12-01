@@ -47,6 +47,7 @@ await build({
       `window.__ModuleLoader__.load({`,
       `  id: ${JSON.stringify(pkg.name)},`,
       `  factory(require) {`,
+      `    "use strict";`,
       `    const module = { exports: {} };`,
       `    const exports = module.exports;`,
     ].join('\n'),
