@@ -4,6 +4,7 @@
 import * as React from 'react'
 import { PANEL, type Sample } from '../contracts.js'
 import { bytes, percent, round } from './format.js'
+import { PulseIcon } from './icons.js'
 import { nav } from './nav.js'
 import { store } from './store.js'
 
@@ -19,7 +20,7 @@ export function Entry(): React.ReactElement {
   const state = stateOf(sample, error)
 
   const text = sample
-    ? `CPU ${round(sample.cpu, 2)}% · ${bytes(sample.memory)}`
+    ? `${round(sample.cpu, 2)}% · ${bytes(sample.memory)}`
     : error
       ? '不可用'
       : '读取中…'
@@ -31,11 +32,12 @@ export function Entry(): React.ReactElement {
       title={error ?? (sample ? `整机 CPU ${percent(sample.system.cpu)}，点击查看详情` : '点击查看 DSH 性能')}
       onClick={() => nav.select(PANEL)}
     >
-      <span className="dlp-dot" data-state={state} aria-hidden="true" />
-      <span className="dlp-entry-text">
-        <span className="dlp-entry-name">DSH 性能监控</span>
-        <span className="dlp-entry-value">{text}</span>
+      <span className="dlp-entry-icon">
+        <PulseIcon size={14} />
+        <span className="dlp-dot" data-state={state} aria-hidden="true" />
       </span>
+      <span className="dlp-entry-name">DSH 性能监控</span>
+      <span className="dlp-entry-value">{text}</span>
     </button>
   )
 }

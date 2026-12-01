@@ -25,29 +25,30 @@
   color: var(--dsw-alias-label-primary, #111827);
 }
 
-.dlp-entry-text {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 1px;
-  line-height: 1.25;
-  min-width: 0;
+.dlp-entry-icon {
+  position: relative;
+  display: inline-flex;
+  flex: none;
+  color: var(--dsw-alias-label-tertiary, #6b7280);
 }
 
 .dlp-entry-name {
+  flex: 1 1 auto;
+  min-width: 0;
   font-size: 12px;
-  font-weight: 600;
+  font-weight: 500;
   color: var(--dsw-alias-label-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .dlp-entry-value {
-  max-width: 100%;
-  min-width: 0;
+  flex: none;
+  margin-left: auto;
   font-size: 11px;
   color: var(--dsw-alias-label-tertiary);
   font-variant-numeric: tabular-nums;
-  overflow: hidden;
-  text-overflow: ellipsis;
   white-space: nowrap;
 }
 
@@ -58,10 +59,17 @@
 
 .dlp-dot {
   flex: none;
-  width: 6px;
-  height: 6px;
+  width: 5px;
+  height: 5px;
   border-radius: 50%;
   background: var(--dsw-alias-state-success-primary, #16a34a);
+}
+
+.dlp-entry-icon .dlp-dot {
+  position: absolute;
+  top: -1px;
+  right: -2px;
+  box-shadow: 0 0 0 1.5px var(--dsw-alias-bg-layer-1, #fff);
 }
 
 .dlp-dot[data-state='paused'] {
