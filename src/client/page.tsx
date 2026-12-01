@@ -89,28 +89,6 @@ function Card({
   )
 }
 
-function Verdict({ sample }: { sample: Sample }): React.ReactElement {
-  if (sample.unavailable) return <p className="dlp-verdict">{sample.unavailable}</p>
-  const total = sample.system.total
-  const usedShare = total > 0 ? (sample.system.used / total) * 100 : 0
-  const coresUsed = (sample.cpu / 100) * sample.cores
-  const top = sample.programs.find((program) => program.id !== 'host') ?? sample.programs[0]
-  const topName = top && top.name.length > 44 ? `${top.name.slice(0, 44)}…` : top?.name
-  return (
-    <p className="dlp-verdict">
-      DSH 现在占整机 <strong>{percent(sample.cpu, 2)}</strong> 的 CPU（{sample.cores} 核里约{' '}
-      {round(coresUsed, 2)} 核）、<strong>{bytes(sample.memory)}</strong> 内存；整机 CPU{' '}
-      <strong>{percent(sample.system.cpu)}</strong>、内存已用 <strong>{percent(usedShare)}</strong>
-      （{bytes(sample.system.used)} / {bytes(total)}）。
-      {top ? (
-        <>
-          {' '}
-          占用最多的是 <strong>{topName}</strong>（{bytes(top.memory)}，{top.processes} 个进程）。
-        </>
-      ) : null}
-    </p>
-  )
-}
 
 function AttributionBlock({
   attribution,
@@ -253,14 +231,11 @@ function buildReport(sample: Sample, ui: UiStats, snapshot: Snapshot): string {
   lines.push('## 谁在占用', '')
   lines.push('### DSH 各部分', '')
   if (ui.supported) {
-    lines.push(`- 界面：浏览器内（这个标签页），长帧 ${ui.longFrames} 次，最差 ${Math.round(ui.worstFrameMs)} ms；Web 版没有可归属 DSH 的渲染进程，给不出 CPU%`)
   } else {
-    lines.push('- 界面：浏览器内，此浏览器没有长帧观察器')
-  }
-  lines.push('- GPU：不可测，Web 页面读不到浏览器 GPU 占用')
+    }
   const host = sample.programs.find((program) => program.id === 'host')
   if (host) {
-    lines.push(`- 后台宿主：${percent(host.cpu, 2)} · ${bytes(host.memory)} · ${host.processes} 个进程`)
+    lines.push(`- DSH 主进程：${percent(host.cpu, 2)} · ${bytes(host.memory)} · ${host.processes} 个进程`)
   }
   if (sample.attribution.state === 'running' && sample.attribution.owners.length > 0) {
     const sampled = sample.attribution.owners.reduce((sum, owner) => sum + owner.cpuMs, 0)
@@ -483,26 +458,14 @@ function OccupancyTable({
             </tr>
           </thead>
           <tbody>
-            <SectionRow title="DSH 各部分" note="界面与 GPU 在 Web 版没有可归属的进程" />
+            <SectionRow title="DSH 各部分" note={`${plugins.length} 个插件跑在宿主进程里`} />
             <Row
-              name="界面"
-              tag="浏览器内"
-              cpu="—"
-              memory="—"
-              note={
-                ui.supported
-                  ? `长帧 ${ui.longFrames} 次 · 最差 ${Math.round(ui.worstFrameMs)} ms · 只测这个标签页`
-                  : '此浏览器没有长帧观察器'
-              }
-            />
-            <Row name="GPU" tag="不可测" cpu="—" memory="—" note="Web 页面读不到浏览器 GPU 占用" />
-            <Row
-              name="后台"
+              name="DSH 主进程"
               toggle={{ open: expanded, onToggle: onToggleExpanded }}
               cpu={host ? percent(host.cpu, 2) : '—'}
               memory={host ? bytes(host.memory) : '—'}
               series={hostStats.points}
-              note={`宿主进程 + ${plugins.length} 个插件 · JS 归因${sample.attribution.state === 'running' ? '' : '已暂停'}`}
+              note={`${host?.processes ?? 1} 个进程 · ${plugins.length} 个插件 · JS 归因${sample.attribution.state === 'running' ? '' : '已暂停'}`}
             />
             {expanded ? (
               <>
@@ -732,8 +695,6 @@ export function Page(): React.ReactElement {
           <div className="dlp-empty">正在读取第一个样本…</div>
         ) : (
           <>
-            <Verdict sample={sample} />
-
             <section className="dlp-stats">
               <Card
                 label="DSH CPU"
@@ -793,7 +754,7 @@ export function Page(): React.ReactElement {
                 <li>内存：/proc/&lt;pid&gt;/status 的 VmRSS，树内逐进程求和；共享库会在多个进程里重复计入，所以是上限。</li>
                 <li>整机：/proc/stat 与 /proc/meminfo；程序树按宿主进程 pid 向下展开，npm exec → sh → node 合并为一行。</li>
                 <li>插件归因：宿主内 V8 CPU profiler 每 2 ms 采一次，沿调用栈找最近的插件目录，得到 JS 时间份额；插件与宿主同进程，所以拆不开内存。</li>
-                <li>界面/GPU：Web 版没有 DSH 自己的渲染或 GPU 进程，界面只测这个标签页的长帧，GPU 读不到，两行都不编数字。</li>
+                <li>DSH 主进程：整个宿主 node 进程；所有插件跑在它里面，所以插件行不单独报内存，CPU 用 V8 采样按插件代码归属。</li>
                 <li>已退出程序：样本里消失的程序留在内存里一小时，只记最后占用与存活时长。</li>
                 <li>界面卡顿：这个标签页里的长动画帧（&gt;50 ms 的帧）与慢交互（&gt;200 ms 的事件），一小时窗口，只描述渲染这页的浏览器。</li>
                 <li>PSS：详情抽屉里读 /proc/&lt;pid&gt;/smaps_rollup，共享页按比例分摊，比 VmRSS 更接近真实占用。</li>

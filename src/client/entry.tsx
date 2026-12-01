@@ -21,8 +21,8 @@ export function Entry(): React.ReactElement {
   const text = sample
     ? `CPU ${round(sample.cpu, 2)}% · ${bytes(sample.memory)}`
     : error
-      ? '性能监控不可用'
-      : '性能监控'
+      ? '不可用'
+      : '读取中…'
 
   return (
     <button
@@ -32,7 +32,10 @@ export function Entry(): React.ReactElement {
       onClick={() => nav.select(PANEL)}
     >
       <span className="dlp-dot" data-state={state} aria-hidden="true" />
-      <span className="dlp-entry-text">{text}</span>
+      <span className="dlp-entry-text">
+        <span className="dlp-entry-name">DSH 性能监控</span>
+        <span className="dlp-entry-value">{text}</span>
+      </span>
     </button>
   )
 }
