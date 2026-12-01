@@ -280,6 +280,9 @@
 
 .dlp-table tbody tr:hover {
   background: var(--dsw-alias-interactive-bg-hover, rgba(127, 127, 127, 0.08));
+}
+
+.dlp-table tr.dlp-occ-row {
   cursor: pointer;
 }
 
@@ -504,4 +507,146 @@
   color: var(--dsw-alias-label-tertiary, #9ca3af);
   font-size: 13px;
   text-align: center;
+}
+
+/* The layered occupancy table: section rows, expandable plugin rows and the
+   per-row sparkline. Row height stays compact so a 20-plugin background fits. */
+.dlp-occ td {
+  padding: 6px 12px;
+  vertical-align: middle;
+}
+
+.dlp-occ .dlp-th-sub {
+  display: block;
+  font-weight: 400;
+  font-size: 11px;
+  line-height: 15px;
+  color: var(--dsw-alias-label-caption, #9ca3af);
+}
+
+.dlp-occ-section td {
+  padding: 14px 12px 4px;
+  border-bottom: 0;
+  background: transparent;
+  color: var(--dsw-alias-label-secondary, #6b7280);
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+
+.dlp-occ-name {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  max-width: 380px;
+}
+
+.dlp-occ-name[data-indent='true'] {
+  padding-left: 22px;
+}
+
+.dlp-occ-rail {
+  flex: none;
+  width: 1.5px;
+  height: 16px;
+  margin-left: 7px;
+  border-radius: 1px;
+  background: var(--dsw-alias-border-l2, #e5e7eb);
+}
+
+.dlp-occ-toggle {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  margin-left: -3px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--dsw-radius-sm, 6px);
+  background: transparent;
+  color: var(--dsw-alias-label-tertiary, #9ca3af);
+  font: inherit;
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.dlp-occ-toggle:hover {
+  background: var(--dsw-alias-interactive-bg-hover, rgba(127, 127, 127, 0.12));
+  color: var(--dsw-alias-label-primary, #111827);
+}
+
+.dlp-occ-chevron {
+  display: inline-block;
+  transition: transform 120ms ease-out;
+}
+
+.dlp-occ-chevron[data-open='true'] {
+  transform: rotate(90deg);
+}
+
+.dlp-occ-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  line-height: 16px;
+}
+
+.dlp-occ-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dlp-occ-sub {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--dsw-alias-label-tertiary, #9ca3af);
+  font-size: 11px;
+  line-height: 15px;
+}
+
+.dlp-occ-spark {
+  width: 120px;
+  max-width: 100%;
+}
+
+.dlp-occ-spark .dlp-spark {
+  height: 22px;
+}
+
+.dlp-occ-spark .dlp-spark-fill {
+  opacity: 0.06;
+}
+
+.dlp-occ-spark.dlp-muted {
+  font-size: 11px;
+}
+
+.dlp-occ-note {
+  max-width: 340px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--dsw-alias-label-secondary, #6b7280);
+  font-size: 12px;
+}
+
+.dlp-badge-soft {
+  background: transparent;
+  border: 0.5px solid var(--dsw-alias-border-l2, #e5e7eb);
+  color: var(--dsw-alias-label-tertiary, #9ca3af);
+  font-variant-numeric: tabular-nums;
+}
+
+@media (max-width: 860px) {
+  .dlp-occ-note {
+    max-width: 200px;
+  }
+
+  .dlp-occ-name {
+    max-width: 260px;
+  }
 }

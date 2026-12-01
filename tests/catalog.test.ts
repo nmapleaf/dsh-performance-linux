@@ -27,3 +27,15 @@ test('file paths outside every plugin are not attributed', () => {
   const catalog = new PluginCatalog(profile)
   assert.equal(catalog.match('/usr/bin/node'), null)
 })
+
+test('a linked install still finds its profile without the environment hint', () => {
+  const saved = process.env.DSH_PROFILE_DIR
+  delete process.env.DSH_PROFILE_DIR
+  try {
+    const found = findProfileDir()
+    assert.match(found, /profiles[\\/]web$/)
+    assert.ok(existsSync(join(found, 'node_modules', 'dsh-performance-linux')))
+  } finally {
+    if (saved !== undefined) process.env.DSH_PROFILE_DIR = saved
+  }
+})

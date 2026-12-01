@@ -5,10 +5,13 @@
  * same snapshot, so two plugins mounted at once never double the work.
  */
 import { API_PATH, CADENCE, HISTORY_MS, type ApiRequest, type Sample } from '../contracts.js'
+import { diffExited, type ExitedProgram } from './occupancy.js'
 
 export interface Snapshot {
   sample: Sample | null
   history: Sample[]
+  /** Programs that left the tree in the last hour. */
+  exited: ExitedProgram[]
   error: string | null
   loading: boolean
   updatedAt: number
@@ -53,7 +56,7 @@ export async function post<T>(payload: ApiRequest): Promise<T> {
 }
 
 export class SampleStore {
-  private snapshot: Snapshot = { sample: null, history: [], error: null, loading: false, updatedAt: 0 }
+  private snapshot: Snapshot = { sample: null, history: [], exited: [], error: null, loading: false, updatedAt: 0 }
   private listeners = new Set<() => void>()
   private timer: ReturnType<typeof setTimeout> | null = null
   private pending: Promise<void> | null = null
@@ -123,7 +126,8 @@ export class SampleStore {
     try {
       const sample = await post<Sample>({ action: 'sample' })
       const history = [...this.snapshot.history, sample].filter((entry) => sample.time - entry.time <= HISTORY_MS)
-      this.emit({ sample, history, error: null, loading: false, updatedAt: Date.now() })
+      const exited = diffExited(this.snapshot.sample, sample, this.snapshot.exited)
+      this.emit({ sample, history, exited, error: null, loading: false, updatedAt: Date.now() })
     } catch (error) {
       this.emit({ error: error instanceof Error ? error.message : String(error), loading: false })
     }

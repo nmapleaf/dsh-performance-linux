@@ -1,13 +1,19 @@
 /**
- * The panel page: verdict, headline numbers, the process table, CPU attribution
- * and a detail drawer. Everything it shows comes from the last sample; the page
- * owns no measurement code.
+ * The panel page: verdict, headline numbers, the layered occupancy table, CPU
+ * attribution and a detail drawer. Everything it shows comes from the last
+ * sample plus the sample history; the page owns no measurement code.
+ *
+ * The occupancy table is split the way a desktop build would be, but only where
+ * the split is real: the web GUI has no renderer or GPU process of its own, so
+ * those two rows say what can and cannot be measured instead of inventing a
+ * number.
  */
 import * as React from 'react'
 import {
   PANEL,
   type Attribution,
   type Kind,
+  type PluginInfo,
   type ProgramMetric,
   type PssResult,
   type Sample,
@@ -15,6 +21,7 @@ import {
 import { ago, bytes, clock, duration, percent, round } from './format.js'
 import { CloseIcon, PulseIcon } from './icons.js'
 import { nav } from './nav.js'
+import { ownerCpu, pluginRows, programCpu, windowStats, type ExitedProgram } from './occupancy.js'
 import { post, store, type Snapshot } from './store.js'
 import { startResponsiveness, subscribeUi, uiStats, type UiStats } from './responsiveness.js'
 
@@ -52,6 +59,15 @@ function Spark({ values, peak }: { values: number[]; peak?: number }): React.Rea
   )
 }
 
+function SparkCell({ values }: { values: number[] }): React.ReactElement {
+  if (values.length < 2) return <div className="dlp-occ-spark dlp-muted">—</div>
+  return (
+    <div className="dlp-occ-spark">
+      <Spark values={values} />
+    </div>
+  )
+}
+
 function Card({
   label,
   value,
@@ -78,7 +94,8 @@ function Verdict({ sample }: { sample: Sample }): React.ReactElement {
   const total = sample.system.total
   const usedShare = total > 0 ? (sample.system.used / total) * 100 : 0
   const coresUsed = (sample.cpu / 100) * sample.cores
-  const top = sample.programs[0]
+  const top = sample.programs.find((program) => program.id !== 'host') ?? sample.programs[0]
+  const topName = top && top.name.length > 44 ? `${top.name.slice(0, 44)}…` : top?.name
   return (
     <p className="dlp-verdict">
       DSH 现在占整机 <strong>{percent(sample.cpu, 2)}</strong> 的 CPU（{sample.cores} 核里约{' '}
@@ -88,7 +105,7 @@ function Verdict({ sample }: { sample: Sample }): React.ReactElement {
       {top ? (
         <>
           {' '}
-          占用最多的是 <strong>{top.name}</strong>（{bytes(top.memory)}，{top.processes} 个进程）。
+          占用最多的是 <strong>{topName}</strong>（{bytes(top.memory)}，{top.processes} 个进程）。
         </>
       ) : null}
     </p>
@@ -217,7 +234,7 @@ function Drawer({
   )
 }
 
-function buildReport(sample: Sample, ui: UiStats): string {
+function buildReport(sample: Sample, ui: UiStats, snapshot: Snapshot): string {
   const lines: string[] = []
   lines.push('# DSH 性能监控（Linux）', '')
   lines.push(`采集时间：${new Date(sample.time).toLocaleString('zh-CN', { hour12: false })}`)
@@ -233,19 +250,45 @@ function buildReport(sample: Sample, ui: UiStats): string {
   lines.push(`- 进程：DSH 树 ${sample.programs.reduce((sum, row) => sum + row.processes, 0)} 个，全机 ${sample.collector.processCount} 个`)
   lines.push(`- 采集耗时：${sample.collector.scanMs} ms`)
   lines.push('')
+  lines.push('## 谁在占用', '')
+  lines.push('### DSH 各部分', '')
   if (ui.supported) {
-    lines.push('## 界面', '')
-    lines.push(`- 长帧（>50 ms）：${ui.longFrames} 次，最差 ${Math.round(ui.worstFrameMs)} ms`)
-    lines.push(`- 慢交互（>200 ms）：${ui.slowEvents} 次，最差 ${Math.round(ui.worstEventMs)} ms`)
-    lines.push('')
+    lines.push(`- 界面：浏览器内（这个标签页），长帧 ${ui.longFrames} 次，最差 ${Math.round(ui.worstFrameMs)} ms；Web 版没有可归属 DSH 的渲染进程，给不出 CPU%`)
+  } else {
+    lines.push('- 界面：浏览器内，此浏览器没有长帧观察器')
   }
-  lines.push('## 程序', '')
+  lines.push('- GPU：不可测，Web 页面读不到浏览器 GPU 占用')
+  const host = sample.programs.find((program) => program.id === 'host')
+  if (host) {
+    lines.push(`- 后台宿主：${percent(host.cpu, 2)} · ${bytes(host.memory)} · ${host.processes} 个进程`)
+  }
+  if (sample.attribution.state === 'running' && sample.attribution.owners.length > 0) {
+    const sampled = sample.attribution.owners.reduce((sum, owner) => sum + owner.cpuMs, 0)
+    for (const owner of sample.attribution.owners) {
+      const share = sampled > 0 ? (owner.cpuMs / sampled) * 100 : 0
+      const machine = (owner.cpuMs / Math.max(1, sample.attribution.windowMs) / Math.max(1, sample.cores)) * 100
+      lines.push(`- ${owner.label}：JS 份额 ${percent(share)} · 折合整机 ${percent(machine, 2)} · ${owner.cpuMs} ms`)
+    }
+  } else {
+    lines.push(`- 归因：${sample.attribution.state}${sample.attribution.error ? `（${sample.attribution.error}）` : ''}`)
+  }
+  lines.push('')
+  lines.push('### DSH 启动的程序', '')
   lines.push('| 程序 | 类型 | CPU | 内存 | 进程 | 插件 |')
   lines.push('| --- | --- | --- | --- | --- | --- |')
-  for (const program of sample.programs) {
+  for (const program of sample.programs.filter((row) => row.id !== 'host')) {
     lines.push(
       `| ${program.name} | ${KIND_LABEL[program.kind]} | ${percent(program.cpu, 2)} | ${bytes(program.memory)} | ${program.processes} | ${program.plugin?.label ?? '—'} |`,
     )
+  }
+  if (snapshot.exited.length > 0) {
+    lines.push('')
+    lines.push('### 已退出程序', '')
+    for (const program of snapshot.exited) {
+      lines.push(
+        `- ${program.name}：存活 ${duration(Math.max(0, program.ended - program.started))}，${ago(program.ended)}退出`,
+      )
+    }
   }
   lines.push('')
   lines.push('## CPU 归因（宿主内 JS 采样）', '')
@@ -261,30 +304,154 @@ function buildReport(sample: Sample, ui: UiStats): string {
   return lines.join('\n')
 }
 
-function ProgramTable({
+function SectionRow({ title, note }: { title: string; note?: string }): React.ReactElement {
+  return (
+    <tr className="dlp-occ-section">
+      <td colSpan={5}>
+        {title}
+        {note ? <span className="dlp-section-note"> · {note}</span> : null}
+      </td>
+    </tr>
+  )
+}
+
+interface RowProps {
+  name: string
+  kind?: Kind
+  tag?: string
+  cpu: string
+  memory: string
+  series?: number[]
+  note?: string
+  sub?: string
+  indent?: boolean
+  selected?: boolean
+  toggle?: { open: boolean; onToggle: () => void }
+  onClick?: () => void
+}
+
+function Row({
+  name,
+  kind,
+  tag,
+  cpu,
+  memory,
+  series,
+  note,
+  sub,
+  indent,
+  selected,
+  toggle,
+  onClick,
+}: RowProps): React.ReactElement {
+  return (
+    <tr
+      className={onClick ? 'dlp-occ-row' : undefined}
+      data-selected={selected ? 'true' : undefined}
+      onClick={onClick}
+    >
+      <td>
+        <div className="dlp-occ-name" data-indent={indent ? 'true' : undefined}>
+          {toggle ? (
+            <button
+              type="button"
+              className="dlp-occ-toggle"
+              aria-expanded={toggle.open}
+              onClick={(event) => {
+                event.stopPropagation()
+                toggle.onToggle()
+              }}
+            >
+              <span className="dlp-occ-chevron" data-open={toggle.open}>
+                ▸
+              </span>
+            </button>
+          ) : indent ? (
+            <span className="dlp-occ-rail" aria-hidden="true" />
+          ) : null}
+          {kind ? (
+            <span className="dlp-badge" data-kind={kind}>
+              {KIND_LABEL[kind]}
+            </span>
+          ) : null}
+          {tag ? <span className="dlp-badge dlp-badge-soft">{tag}</span> : null}
+          <span className="dlp-occ-text">
+            <span className="dlp-occ-title" title={name}>
+              {name}
+            </span>
+            {sub ? <span className="dlp-occ-sub">{sub}</span> : null}
+          </span>
+        </div>
+      </td>
+      <td className="dlp-num">{cpu}</td>
+      <td className="dlp-num">{memory}</td>
+      <td>
+        <SparkCell values={series ?? []} />
+      </td>
+      <td className="dlp-occ-note" title={note}>
+        {note ?? ''}
+      </td>
+    </tr>
+  )
+}
+
+function OccupancyTable({
   sample,
+  history,
+  plugins,
+  exited,
   sort,
   onSort,
   selectedId,
   onSelect,
+  expanded,
+  onToggleExpanded,
+  ui,
 }: {
   sample: Sample
+  history: Sample[]
+  plugins: PluginInfo[]
+  exited: ExitedProgram[]
   sort: SortKey
   onSort: (key: SortKey) => void
   selectedId: string | null
   onSelect: (id: string) => void
+  expanded: boolean
+  onToggleExpanded: () => void
+  ui: UiStats
 }): React.ReactElement {
-  const rows = React.useMemo(() => {
-    const copy = [...sample.programs]
+  const host = sample.programs.find((program) => program.id === 'host')
+  const hostStats = windowStats(history, (entry) => programCpu(entry, 'host'))
+  const pluginsWithStats = React.useMemo(() => pluginRows(history, plugins), [history, plugins])
+  const orderedPlugins = React.useMemo(
+    () =>
+      [...pluginsWithStats].sort(
+        (a, b) => (b.stats.avg ?? -1) - (a.stats.avg ?? -1) || a.plugin.label.localeCompare(b.plugin.label),
+      ),
+    [pluginsWithStats],
+  )
+  const coreStats = windowStats(history, (entry) => ownerCpu(entry, 'core'))
+  const runtimeStats = windowStats(history, (entry) => ownerCpu(entry, 'runtime'))
+  const coreLabel = sample.attribution.owners.find((owner) => owner.id === 'core')?.label ?? 'DSH 自身'
+  const runtimeLabel = sample.attribution.owners.find((owner) => owner.id === 'runtime')?.label ?? '其他'
+
+  const programs = React.useMemo(() => {
+    const copy = sample.programs.filter((program) => program.id !== 'host')
     copy.sort((a, b) => (sort === 'cpu' ? b.cpu - a.cpu || b.memory - a.memory : b.memory - a.memory || b.cpu - a.cpu))
     return copy
-  }, [sample.programs, sort])
+  }, [sample, sort])
+
+  const cpuText = (stats: { avg: number | null }): string =>
+    stats.avg === null ? '—' : percent(stats.avg, 2)
 
   return (
     <>
       <div className="dlp-section-title">
         <span>
-          谁在占用 <span className="dlp-section-note">{sample.programs.length} 个程序 · 按{sort === 'cpu' ? ' CPU' : '内存'}排序</span>
+          谁在占用{' '}
+          <span className="dlp-section-note">
+            {plugins.length} 个插件 · {programs.length} 个程序 · 按{sort === 'cpu' ? ' CPU' : '内存'}排序
+          </span>
         </span>
         <span className="dlp-actions">
           <button type="button" className="dlp-btn" onClick={() => onSort('cpu')} disabled={sort === 'cpu'}>
@@ -296,39 +463,126 @@ function ProgramTable({
         </span>
       </div>
       <div className="dlp-table-wrap">
-        <table className="dlp-table">
+        <table className="dlp-table dlp-occ">
           <thead>
             <tr>
-              <th>程序</th>
-              <th className="dlp-num">CPU</th>
-              <th className="dlp-num">内存</th>
-              <th className="dlp-num">进程</th>
-              <th>插件</th>
+              <th>名称</th>
+              <th className="dlp-num">
+                CPU<span className="dlp-th-sub">15 分钟平均</span>
+              </th>
+              <th className="dlp-num">
+                内存<span className="dlp-th-sub">当前</span>
+              </th>
+              <th>
+                CPU 趋势<span className="dlp-th-sub">15 分钟</span>
+              </th>
+              <th>说明</th>
             </tr>
           </thead>
           <tbody>
-            {rows.map((program) => (
-              <tr
-                key={program.id}
-                data-selected={program.id === selectedId}
-                onClick={() => onSelect(program.id)}
-              >
-                <td>
-                  <span className="dlp-name">
-                    <span className="dlp-badge" data-kind={program.kind}>
-                      {KIND_LABEL[program.kind]}
-                    </span>
-                    <span className="dlp-name-text" title={program.name}>
-                      {program.name}
-                    </span>
-                  </span>
+            <SectionRow title="DSH 各部分" note="界面与 GPU 在 Web 版没有可归属的进程" />
+            <Row
+              name="界面"
+              tag="浏览器内"
+              cpu="—"
+              memory="—"
+              note={
+                ui.supported
+                  ? `长帧 ${ui.longFrames} 次 · 最差 ${Math.round(ui.worstFrameMs)} ms · 只测这个标签页`
+                  : '此浏览器没有长帧观察器'
+              }
+            />
+            <Row name="GPU" tag="不可测" cpu="—" memory="—" note="Web 页面读不到浏览器 GPU 占用" />
+            <Row
+              name="后台"
+              toggle={{ open: expanded, onToggle: onToggleExpanded }}
+              cpu={host ? percent(host.cpu, 2) : '—'}
+              memory={host ? bytes(host.memory) : '—'}
+              series={hostStats.points}
+              note={`宿主进程 + ${plugins.length} 个插件 · JS 归因${sample.attribution.state === 'running' ? '' : '已暂停'}`}
+            />
+            {expanded ? (
+              <>
+                {orderedPlugins.length === 0 ? (
+                  <Row
+                    name="插件清单不可用"
+                    cpu="—"
+                    memory="—"
+                    note="宿主可能还是旧版本，重启一次 DSH 后再看"
+                    indent
+                  />
+                ) : (
+                  orderedPlugins.map((row) => (
+                    <Row
+                      key={row.plugin.id}
+                      name={row.plugin.label}
+                      sub={row.plugin.version ? `v${row.plugin.version} · 与宿主同进程` : '与宿主同进程'}
+                      cpu={cpuText(row.stats)}
+                      memory="—"
+                      series={row.stats.points}
+                      note={row.processes > 0 ? `另有 ${row.processes} 个进程` : ''}
+                      indent
+                    />
+                  ))
+                )}
+                <Row
+                  name={coreLabel}
+                  cpu={cpuText(coreStats)}
+                  memory="—"
+                  series={coreStats.points}
+                  note="DSH 安装目录内的 JS"
+                  indent
+                />
+                <Row
+                  name={runtimeLabel}
+                  cpu={cpuText(runtimeStats)}
+                  memory="—"
+                  series={runtimeStats.points}
+                  note="V8、Node 运行时与未归因代码"
+                  indent
+                />
+              </>
+            ) : null}
+
+            <SectionRow title="DSH 启动的程序" note={`${programs.length} 个`} />
+            {programs.length === 0 ? (
+              <tr>
+                <td colSpan={5} className="dlp-muted">
+                  还没有读到子进程。
                 </td>
-                <td className="dlp-num">{percent(program.cpu, 2)}</td>
-                <td className="dlp-num">{bytes(program.memory)}</td>
-                <td className="dlp-num">{program.processes}</td>
-                <td className="dlp-muted">{program.plugin?.label ?? '—'}</td>
               </tr>
-            ))}
+            ) : (
+              programs.map((program) => (
+                <Row
+                  key={program.id}
+                  name={program.name}
+                  kind={program.kind}
+                  cpu={percent(program.cpu, 2)}
+                  memory={bytes(program.memory)}
+                  series={windowStats(history, (entry) => programCpu(entry, program.id)).points}
+                  sub={`${program.processes} 个进程${program.plugin ? ` · ${program.plugin.label}` : ''}`}
+                  note={program.command}
+                  selected={program.id === selectedId}
+                  onClick={() => onSelect(program.id)}
+                />
+              ))
+            )}
+
+            {exited.length > 0 ? (
+              <>
+                <SectionRow title="已退出程序" note={`${exited.length} 个 · 保留 1 小时`} />
+                {exited.map((program) => (
+                  <Row
+                    key={`${program.id}-${program.ended}`}
+                    name={program.name}
+                    kind={program.kind}
+                    cpu="—"
+                    memory={bytes(program.memory)}
+                    note={`存活 ${duration(Math.max(0, program.ended - program.started))} · ${ago(program.ended)}退出`}
+                  />
+                ))}
+              </>
+            ) : null}
           </tbody>
         </table>
       </div>
@@ -347,11 +601,28 @@ export function Page(): React.ReactElement {
   const [selectedId, setSelectedId] = React.useState<string | null>(null)
   const [busy, setBusy] = React.useState(false)
   const [copied, setCopied] = React.useState(false)
+  const [expanded, setExpanded] = React.useState(true)
+  const [plugins, setPlugins] = React.useState<PluginInfo[]>([])
   const [ui, setUi] = React.useState<UiStats>(() => uiStats())
 
   React.useEffect(() => {
     store.setPageOpen(true)
     return () => store.setPageOpen(false)
+  }, [])
+
+  // The plugin directory changes rarely; one read per mount is enough.
+  React.useEffect(() => {
+    let alive = true
+    post<{ plugins: PluginInfo[] }>({ action: 'plugins' })
+      .then((result) => {
+        if (alive) setPlugins(result.plugins)
+      })
+      .catch(() => {
+        // the table then falls back to what the samples themselves carry
+      })
+    return () => {
+      alive = false
+    }
   }, [])
 
   // Long frames and slow interactions are observed in this tab only.
@@ -412,7 +683,7 @@ export function Page(): React.ReactElement {
 
   const copyReport = async (): Promise<void> => {
     if (!sample) return
-    const text = buildReport(sample, uiStats())
+    const text = buildReport(sample, uiStats(), snapshot)
     try {
       await navigator.clipboard.writeText(text)
       setCopied(true)
@@ -496,12 +767,18 @@ export function Page(): React.ReactElement {
               />
             </section>
 
-            <ProgramTable
+            <OccupancyTable
               sample={sample}
+              history={history}
+              plugins={plugins}
+              exited={snapshot.exited}
               sort={sort}
               onSort={setSort}
               selectedId={selectedId}
               onSelect={(id) => setSelectedId(id)}
+              expanded={expanded}
+              onToggleExpanded={() => setExpanded((value) => !value)}
+              ui={ui}
             />
 
             <AttributionBlock attribution={sample.attribution} busy={busy} onToggle={() => void toggleProfiling()} />
@@ -512,7 +789,9 @@ export function Page(): React.ReactElement {
                 <li>CPU：两次读 /proc/&lt;pid&gt;/stat 的 utime+stime 之差，除以采样间隔与逻辑核数，得到整机占比。</li>
                 <li>内存：/proc/&lt;pid&gt;/status 的 VmRSS，树内逐进程求和；共享库会在多个进程里重复计入，所以是上限。</li>
                 <li>整机：/proc/stat 与 /proc/meminfo；程序树按宿主进程 pid 向下展开，npm exec → sh → node 合并为一行。</li>
-                <li>插件归因：宿主内 V8 CPU profiler 每 2 ms 采一次，沿调用栈找最近的插件目录，得到 JS 时间份额。</li>
+                <li>插件归因：宿主内 V8 CPU profiler 每 2 ms 采一次，沿调用栈找最近的插件目录，得到 JS 时间份额；插件与宿主同进程，所以拆不开内存。</li>
+                <li>界面/GPU：Web 版没有 DSH 自己的渲染或 GPU 进程，界面只测这个标签页的长帧，GPU 读不到，两行都不编数字。</li>
+                <li>已退出程序：样本里消失的程序留在内存里一小时，只记最后占用与存活时长。</li>
                 <li>界面卡顿：这个标签页里的长动画帧（&gt;50 ms 的帧）与慢交互（&gt;200 ms 的事件），一小时窗口，只描述渲染这页的浏览器。</li>
                 <li>PSS：详情抽屉里读 /proc/&lt;pid&gt;/smaps_rollup，共享页按比例分摊，比 VmRSS 更接近真实占用。</li>
                 <li>命令行在采集时脱敏：密钥类旗标（-s、--token 等）与形似凭据的串都显示为 ***。</li>
