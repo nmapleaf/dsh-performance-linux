@@ -1,13 +1,12 @@
 {
   "name": "dsh-performance-linux",
   "version": "0.1.0",
-  "description": "DSH performance monitor for Linux: live CPU and memory of the DSH host and the programs it starts.",
-  "private": true,
+  "description": "Linux 版 DSH 性能监控插件：/proc 采集 DSH 进程树的 CPU 与内存，V8 采样归因到插件，侧栏入口 + 面板页。",
   "type": "module",
   "license": "MIT",
   "engines": {
     "node": ">=22",
-    "dsh": "^0.2.0-rc.2"
+    "dsh": ">=0.2.2-rc.1 <0.2.3-0"
   },
   "os": [
     "linux"
@@ -23,10 +22,10 @@
   "files": [
     "lib",
     "locale",
-    "docs",
     "icon.svg",
     "cordis.patch.yml",
-    "README.md"
+    "README.md",
+    "LICENSE"
   ],
   "dsh": {
     "bundle": {
@@ -47,8 +46,9 @@
     "build": "node build.mjs",
     "typecheck": "tsc --noEmit",
     "test": "tsx --test tests/*.test.ts",
-    "sample": "tsx scripts/sample-once.ts",
-    "check": "npm run typecheck && npm test && npm run build"
+    "sample": "tsx scripts/sample.ts",
+    "check": "npm run typecheck && npm test && npm run build",
+    "prepublishOnly": "npm run check"
   },
   "devDependencies": {
     "@types/node": "^22.10.2",
@@ -57,5 +57,26 @@
     "react": "^19.0.0",
     "tsx": "^4.19.2",
     "typescript": "^5.9.2"
+  },
+  "keywords": [
+    "dsh",
+    "dsh-plugin",
+    "deepseek-harness",
+    "performance",
+    "monitor",
+    "linux",
+    "proc"
+  ],
+  "author": "nmapleaf",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/nmapleaf/dsh-performance-linux.git"
+  },
+  "homepage": "https://github.com/nmapleaf/dsh-performance-linux#readme",
+  "bugs": {
+    "url": "https://github.com/nmapleaf/dsh-performance-linux/issues"
+  },
+  "publishConfig": {
+    "access": "public"
   }
 }
