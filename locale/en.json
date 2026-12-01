@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "DSH Performance Monitor (Linux)",
+    "description": "Live CPU and memory of DSH and the programs it starts, in the sidebar and the main panel."
+  }
+}

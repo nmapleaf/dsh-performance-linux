@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "DSH 性能监控（Linux）",
+    "description": "在侧栏与主面板中实时查看 DSH 及它启动的程序占用的 CPU 与内存。"
+  }
+}
