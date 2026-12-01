@@ -97,7 +97,11 @@ export interface PluginRow {
 }
 
 /** One row per profile plugin, including the ones with no measurable usage. */
-export function pluginRows(samples: Sample[], plugins: PluginInfo[]): PluginRow[] {
+export function pluginRows(
+  samples: Sample[],
+  plugins: PluginInfo[],
+  idleCpu: number | null = null,
+): PluginRow[] {
   const latest = samples.length > 0 ? samples[samples.length - 1]! : null
   return plugins.map((plugin) => {
     const processes = latest
@@ -105,11 +109,11 @@ export function pluginRows(samples: Sample[], plugins: PluginInfo[]): PluginRow[
           .filter((program) => program.plugin?.id === plugin.id)
           .reduce((sum, program) => sum + program.processes, 0)
       : 0
-    return {
-      plugin,
-      stats: windowStats(samples, (sample) => ownerCpu(sample, plugin.id)),
-      processes,
-    }
+    const stats = windowStats(samples, (sample) => ownerCpu(sample, plugin.id))
+    // A plugin the profiler never caught is idle, not unknown: when attribution
+    // was running the whole window, show 0 instead of a dash.
+    if (stats.avg === null && idleCpu !== null) stats.avg = idleCpu
+    return { plugin, stats, processes }
   })
 }
 

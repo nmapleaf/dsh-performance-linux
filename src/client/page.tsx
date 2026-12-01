@@ -422,7 +422,10 @@ function OccupancyTable({
 }): React.ReactElement {
   const host = sample.programs.find((program) => program.id === 'host')
   const hostStats = windowStats(history, (entry) => programCpu(entry, 'host'))
-  const pluginsWithStats = React.useMemo(() => pluginRows(history, plugins), [history, plugins])
+  const pluginsWithStats = React.useMemo(
+    () => pluginRows(history, plugins, sample.attribution.state === 'running' ? 0 : null),
+    [history, plugins, sample.attribution.state],
+  )
   const orderedPlugins = React.useMemo(
     () =>
       [...pluginsWithStats].sort(

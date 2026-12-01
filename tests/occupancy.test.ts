@@ -153,3 +153,13 @@ test('diffExited records programs that disappeared and trims by window', () => {
   const kept = diffExited(sample(next.time - 1), sample(next.time, { programs: [gone] }), [stale])
   assert.equal(kept.length, 0, 'entries older than one hour are dropped')
 })
+
+test('pluginRows reports idle plugins as zero when attribution was running', () => {
+  const plugin = { id: 'idle-plugin', label: 'Idle', version: '1.0.0' }
+  const history = [sample(0), sample(2000)]
+  const rows = pluginRows(history, [plugin], 0)
+  assert.equal(rows[0]?.stats.avg, 0)
+  assert.equal(rows[0]?.stats.points.length, 0)
+  const unknown = pluginRows(history, [plugin], null)
+  assert.equal(unknown[0]?.stats.avg, null)
+})
